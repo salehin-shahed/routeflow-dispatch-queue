@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RouteFlow — Dispatch Queue Demo</title>
+<meta name="description" content="RouteFlow dispatch queue demo with duplicate-stop check, priority ordering and route status.">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#07111f;color:#e8f1ff}
+a{color:#7dd3fc}.wrap{max-width:1120px;margin:auto;padding:28px 20px 56px}
+header{display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap}
+.logo{font-size:28px;font-weight:800;letter-spacing:-.5px}.logo span{color:#38bdf8}.badge{border:1px solid #1e3a5f;background:#0b1d33;padding:7px 12px;border-radius:999px;color:#bae6fd;font-size:13px}
+h1{font-size:clamp(34px,6vw,62px);line-height:1.02;margin:42px 0 14px;letter-spacing:-1.5px}h1 em{color:#38bdf8;font-style:normal}
+.lead{color:#a9bdd6;font-size:18px;max-width:760px;line-height:1.6}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:28px 0}.card{background:#0b1d33;border:1px solid #1e3a5f;border-radius:18px;padding:18px}
+.num{font-size:34px;font-weight:800}.lab{color:#93a9c4;font-size:13px;margin-top:4px}
+.cols{display:grid;grid-template-columns:380px 1fr;gap:18px;align-items:start}h2{margin:0 0 6px;font-size:21px}.sub{color:#93a9c4;font-size:14px;line-height:1.5;margin:0 0 16px}
+label{display:block;font-size:13px;color:#b9cbe2;margin:12px 0 6px}input,select{width:100%;padding:12px 13px;border-radius:11px;border:1px solid #294a70;background:#071627;color:#fff;font:inherit}
+button{cursor:pointer;border:0;border-radius:11px;padding:12px 16px;font:inherit;font-weight:700;background:#0284c7;color:#fff}button:hover{background:#0369a1}
+.primary{width:100%;margin-top:16px}.ghost{background:#122b47;color:#bae6fd;padding:8px 11px;font-size:13px}.danger{background:#3b1220;color:#fda4af}
+#msg{display:none;margin-top:14px;padding:12px;border-radius:11px;font-size:14px;line-height:1.45}.ok{display:block!important;background:#052e22;color:#6ee7b7;border:1px solid #065f46}.warn{display:block!important;background:#3a2403;color:#fcd34d;border:1px solid #92400e}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}.toolbar input{flex:1;min-width:180px}.toolbar select{width:auto}
+.stop{display:flex;gap:14px;align-items:flex-start;background:#081a2e;border:1px solid #1e3a5f;border-radius:15px;padding:15px;margin-bottom:11px}
+.seq{width:36px;height:36px;flex:0 0 36px;border-radius:50%;display:grid;place-items:center;background:#0c4a6e;color:#e0f2fe;font-weight:800}
+.stop b{font-size:16px}.meta{color:#93a9c4;font-size:13.5px;line-height:1.55;margin-top:3px}.actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.pill{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700}.high{background:#451a03;color:#fdba74}.normal{background:#172554;color:#93c5fd}.low{background:#1f2937;color:#d1d5db}
+.queued{background:#172554;color:#93c5fd}.enroute{background:#3a2403;color:#fcd34d}.delivered{background:#052e22;color:#6ee7b7}
+footer{color:#7d93b2;font-size:13px;margin-top:34px;line-height:1.6}@media(max-width:860px){.cols{grid-template-columns:1fr}.grid{grid-template-columns:repeat(2,1fr)}}
+</style></head><body><div class="wrap">
+<header><div class="logo">Route<span>Flow</span></div><div class="badge">Interactive demo · fictional data · runs in your browser</div></header>
+<h1>Dispatch the queue.<br><em>Never visit a stop twice.</em></h1>
+<p class="lead">RouteFlow puts today's delivery and service stops in one priority queue, checks every new stop against the route for duplicates, and moves each job from queued to en route to delivered.</p>
+<section class="grid">
+<div class="card"><div class="num" id="sTotal">0</div><div class="lab">Stops on route</div></div>
+<div class="card"><div class="num" id="sQueued">0</div><div class="lab">Queued</div></div>
+<div class="card"><div class="num" id="sRoute">0</div><div class="lab">En route</div></div>
+<div class="card"><div class="num" id="sDone">0</div><div class="lab">Delivered</div></div></section>
+<div class="cols">
+<section class="card"><h2>Add a stop</h2><p class="sub">Try adding a stop that is already on the route — same address or phone — and RouteFlow will flag the duplicate before it is queued.</p>
+<form id="form">
+<label>Customer / site name<input id="name" required placeholder="e.g. Northgate Pharmacy"></label>
+<label>Address<input id="addr" required placeholder="e.g. 214 Harbor Ave"></label>
+<label>Phone<input id="phone" required placeholder="e.g. 555-0142"></label>
+<label>Priority<select id="prio"><option value="high">High — next available</option><option value="normal" selected>Normal</option><option value="low">Low — end of route</option></select></label>
+<label>Time window<select id="win"><option>8–10 AM</option><option selected>10 AM–12 PM</option><option>12–2 PM</option><option>2–4 PM</option><option>4–6 PM</option></select></label>
+<button class="primary">Check duplicates &amp; add to queue</button><div id="msg" role="status"></div></form></section>
+<section class="card"><h2>Today's route queue</h2><p class="sub">High-priority stops surface first. Advance a stop as the driver works the route, or remove it if it was booked in error.</p>
+<div class="toolbar"><input id="q" placeholder="Search name, address or phone…" aria-label="Search stops">
+<select id="filter" aria-label="Filter by status"><option value="all">All statuses</option><option value="queued">Queued</option><option value="enroute">En route</option><option value="delivered">Delivered</option></select>
+<button class="ghost" id="reset" type="button">Reset demo</button></div>
+<div id="list"></div><p class="sub" id="empty" hidden>No stops match. Clear the search or add a stop.</p></section></div>
+<footer>RouteFlow is a portfolio demo by Salehin Shahed. All names, addresses and phone numbers are fictional; nothing is sent anywhere — the queue lives only in this page. Source: <a href="https://github.com/salehin-shahed/routeflow-dispatch-queue">github.com/salehin-shahed/routeflow-dispatch-queue</a></footer></div>
+<script>
+const seed=[
+{name:"Northgate Pharmacy",addr:"214 Harbor Ave",phone:"555-0142",prio:"high",win:"8–10 AM",status:"enroute"},
+{name:"Blue Door Bakery",addr:"88 Mill Street",phone:"555-0117",prio:"normal",win:"10 AM–12 PM",status:"queued"},
+{name:"Harbor Dental Studio",addr:"1200 Bayview Rd",phone:"555-0190",prio:"high",win:"10 AM–12 PM",status:"queued"},
+{name:"Fern & Co. Florist",addr:"47 Garden Lane",phone:"555-0133",prio:"low",win:"2–4 PM",status:"queued"},
+{name:"Summit Fitness",addr:"900 Ridge Blvd",phone:"555-0161",prio:"normal",win:"12–2 PM",status:"delivered"}];
+let stops=JSON.parse(JSON.stringify(seed));
+const $=id=>document.getElementById(id),rank={high:0,normal:1,low:2},sRank={enroute:0,queued:1,delivered:2};
+const norm=s=>s.toLowerCase().replace(/[^a-z0-9]/g,"");
+const esc=s=>s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function render(){
+ $("sTotal").textContent=stops.length;
+ $("sQueued").textContent=stops.filter(s=>s.status==="queued").length;
+ $("sRoute").textContent=stops.filter(s=>s.status==="enroute").length;
+ $("sDone").textContent=stops.filter(s=>s.status==="delivered").length;
+ const q=$("q").value.toLowerCase(),f=$("filter").value;
+ const rows=stops.map((s,i)=>({...s,i})).filter(s=>(f==="all"||s.status===f)&&(!q||(s.name+" "+s.addr+" "+s.phone).toLowerCase().includes(q)))
+ .sort((a,b)=>sRank[a.status]-sRank[b.status]||rank[a.prio]-rank[b.prio]||a.i-b.i);
+ $("empty").hidden=rows.length>0;
+ $("list").innerHTML=rows.map((s,n)=>`<article class="stop"><div class="seq">${n+1}</div><div><b>${esc(s.name)}</b> <span class="pill ${s.prio}">${s.prio}</span> <span class="pill ${s.status}">${s.status==="enroute"?"en route":s.status}</span><div class="meta">${esc(s.addr)} · ${esc(s.phone)} · Window ${esc(s.win)}</div></div><div class="actions">${s.status!=="delivered"?`<button class="ghost" data-adv="${s.i}">${s.status==="queued"?"Start route →":"Mark delivered ✓"}</button>`:""}<button class="ghost danger" data-del="${s.i}">Remove</button></div></article>`).join("");
+ document.querySelectorAll("[data-adv]").forEach(b=>b.onclick=()=>{const s=stops[+b.dataset.adv];s.status=s.status==="queued"?"enroute":"delivered";render();});
+ document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{stops.splice(+b.dataset.del,1);render();});
+}
+$("form").addEventListener("submit",e=>{e.preventDefault();
+ const s={name:$("name").value.trim(),addr:$("addr").value.trim(),phone:$("phone").value.trim(),prio:$("prio").value,win:$("win").value,status:"queued"};
+ const dup=stops.find(x=>norm(x.addr)===norm(s.addr)||norm(x.phone)===norm(s.phone));
+ const m=$("msg");
+ if(dup){m.className="warn";m.textContent=`Duplicate check: this looks like “${dup.name}” (${dup.addr}, ${dup.phone}), already ${dup.status==="enroute"?"en route":dup.status} on today's route. It was not added again.`;return;}
+ stops.push(s);m.className="ok";m.textContent=`No duplicate found. “${s.name}” was added to the queue (${s.prio} priority, ${s.win}).`;e.target.reset();$("prio").value="normal";$("win").value="10 AM–12 PM";render();});
+$("q").addEventListener("input",render);$("filter").addEventListener("change",render);
+$("reset").onclick=()=>{stops=JSON.parse(JSON.stringify(seed));$("q").value="";$("filter").value="all";$("msg").className="";$("msg").style.display="none";render();};
+render();
+</script></body></html>
